@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a97cadafe0e874b4d96d78c3136629f4, type: 3}
+  m_Name: SO_Player_Movement
+  m_EditorClassIdentifier: ArNe.Player::ArNe.Player.PlayerMovementTuning
+  <WalkSpeed>k__BackingField: 6.2
+  <SprintSpeed>k__BackingField: 9.4
+  <CrouchSpeed>k__BackingField: 2.7
+  <MaximumFallSpeed>k__BackingField: 21
+  <Acceleration>k__BackingField: 56
+  <Braking>k__BackingField: 76
+  <Reversal>k__BackingField: 100
+  <AirControl>k__BackingField: 0.65
+  <JumpHeight>k__BackingField: 2.15
+  <RiseTime>k__BackingField: 0.35
+  <ReleaseSpeedFraction>k__BackingField: 0.45
+  <CoyoteTime>k__BackingField: 0.1
+  <JumpBuffer>k__BackingField: 0.12
+  <ApexSpeedThreshold>k__BackingField: 1.65
+  <ApexGravityFraction>k__BackingField: 0.5
+  <FallGravityMultiplier>k__BackingField: 1.23
+  <DashSpeed>k__BackingField: 18
+  <DashDuration>k__BackingField: 0.14
+  <DashCooldown>k__BackingField: 0.28
+  <CrouchHeight>k__BackingField: 0.86
+  <Skin>k__BackingField: 0.018
+  <GroundSnap>k__BackingField: 0.11
+  <MaximumSlope>k__BackingField: 47
+  <RunJumpCarry>k__BackingField: 0.38
+  <CarryDecay>k__BackingField: 5
+  <LandingAssistDistance>k__BackingField: 0.45
+  <LandingControlMultiplier>k__BackingField: 1.75
+  <DashJumpBuffer>k__BackingField: 0.17
+  <DashRecoveryTime>k__BackingField: 0.16
+  <DashCoastBrake>k__BackingField: 48
+  <DashReleaseBrake>k__BackingField: 175
+  <UpwardDashSpeed>k__BackingField: 16
+  <SlideMinimumEntrySpeed>k__BackingField: 6.7
+  <SlideDuration>k__BackingField: 0.46
+  <SlideBrake>k__BackingField: 13
+  <DownhillSlideMinimumAngle>k__BackingField: 8
+  <LadderSpeed>k__BackingField: 4
+  <VaultHeight>k__BackingField: 0.42
+  <MantleHeight>k__BackingField: 1.25
+  <TraversalSpeed>k__BackingField: 8
+  <CornerCorrection>k__BackingField: 0.12
+  <WallSlideSpeed>k__BackingField: 3.2
+  <WallJumpSpeedX>k__BackingField: 7.6
+  <WallJumpSpeedY>k__BackingField: 10.1
+  <WallJumpSteerDelay>k__BackingField: 0.12
+  <FastFallGravityMultiplier>k__BackingField: 2.1
+  <FastFallMaximumSpeed>k__BackingField: 29
+  <PlatformMomentum>k__BackingField: 0.75

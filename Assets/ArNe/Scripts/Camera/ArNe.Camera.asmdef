@@ -1,0 +1,5 @@
+{
+    "name": "ArNe.Camera",
+    "rootNamespace": "ArNe.Cameras",
+    "references": ["Unity.Cinemachine", "ArNe.Player"]
+}

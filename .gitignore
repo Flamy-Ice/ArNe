@@ -1,0 +1,49 @@
+# Unity 6.7 generated directories
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/.utmp/
+
+# Build output and local captures
+/[Bb]uild/
+/[Bb]uilds/
+/[Mm]emory[Cc]aptures/
+/[Rr]ecordings/
+/*_BackUpThisFolder_ButDontShipItWithYourGame/
+/*_BurstDebugInformation_DoNotShip/
+
+# Unity-generated IDE files and machine-local settings
+/.vs/
+/*.csproj
+/*.unityproj
+/*.sln
+/*.slnx
+*.csproj.user
+*.suo
+*.userprefs
+*.DotSettings.user
+*.sln.iml
+/.idea/
+.vscode/.ropeproject/
+
+# Crash reports and operating-system files
+/mono_crash.*
+/sysinfo.txt
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor recovery and Blender saves made beside source assets
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta
+*.blend[0-9]
+*.blend[0-9].meta
+
+# Local AI agent instructions and skills
+/.agents/
+
+# Local project documentation and agent instructions
+/Assets/docs/
+/Assets/AGENTS.md

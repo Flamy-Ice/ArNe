@@ -1,0 +1,7 @@
+{
+    "name": "ArNe.Camera.EditModeTests",
+    "rootNamespace": "ArNe.Cameras.Tests",
+    "references": ["ArNe.Camera", "Unity.Cinemachine"],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}
