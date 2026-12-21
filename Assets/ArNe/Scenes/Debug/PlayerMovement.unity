@@ -15663,6 +15663,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: ArNe.Camera::ArNe.Cameras.PlayerCameraTracking
   _player: {fileID: 1969356842}
+  _sprintLookAhead: 1
+  _fallLookAhead: 0.65
+  _fastFallLookAhead: 1.65
 --- !u!114 &1786271347
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -15693,10 +15696,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 886251e9a18ece04ea8e61686c173e1b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Cinemachine::Unity.Cinemachine.CinemachinePositionComposer
-  CameraDistance: 23.68122
+  CameraDistance: 25.936573
   DeadZoneDepth: 0
   Composition:
-    ScreenPosition: {x: 0, y: 0.12}
+    ScreenPosition: {x: 0, y: -0.06}
     DeadZone:
       Enabled: 1
       Size: {x: 0.07, y: 0.23}
@@ -15764,7 +15767,7 @@ Transform:
   m_GameObject: {fileID: 1786271345}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -36.1, y: 2.2, z: -23.68122}
+  m_LocalPosition: {x: -36.1, y: 0.31, z: -25.936573}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -16501,7 +16504,7 @@ Transform:
   m_GameObject: {fileID: 1883985911}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -36.1, y: 2.45, z: -23.68122}
+  m_LocalPosition: {x: -36.1, y: 0.31, z: -25.936573}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
