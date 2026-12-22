@@ -1,0 +1,5 @@
+{
+    "name": "ArNe.Combat",
+    "rootNamespace": "ArNe.Combat",
+    "references": ["ArNe.Player"]
+}

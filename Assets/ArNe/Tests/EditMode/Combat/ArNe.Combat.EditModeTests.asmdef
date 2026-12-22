@@ -1,0 +1,7 @@
+{
+    "name": "ArNe.Combat.EditModeTests",
+    "rootNamespace": "ArNe.Combat.Tests",
+    "references": ["ArNe.Combat"],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}
