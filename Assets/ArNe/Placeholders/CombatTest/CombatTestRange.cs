@@ -106,7 +106,7 @@ namespace ArNe.DebugScenes
             if (_healRequested)
             {
                 _healRequested = false;
-                _player.Health.TryHeal(1);
+                _player.Health.TryHeal(40);
             }
 
             SetMovementLocked(!_player.Health.IsAlive);

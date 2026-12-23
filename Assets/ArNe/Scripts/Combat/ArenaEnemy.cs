@@ -8,7 +8,7 @@ namespace ArNe.Combat
     public sealed class ArenaEnemy : MonoBehaviour
     {
         public enum Behavior { Dummy, Patrol, Striker }
-        public enum Phase { Idle, Patrol, Approach, Windup, Recovery, Down }
+        public enum Phase { Idle, Patrol, Approach, Windup, Recovery, Down, Blinded }
 
         [SerializeField] private PlayerMelee _player;
         [SerializeField] private Behavior _behavior;
@@ -22,21 +22,28 @@ namespace ArNe.Combat
         [SerializeField, Min(0.01f)] private float _attackHeightMeters = 1.3f;
         [SerializeField, Min(0f)] private float _windupSeconds = 0.52f;
         [SerializeField, Min(0f)] private float _recoverySeconds = 0.78f;
+        [SerializeField, Min(0f)] private float _blindDurationMultiplier = 1f;
+        [SerializeField] private Collider _solidBody;
 
+        private const float BlindResistanceSeconds = 0.85f;
         private Rigidbody _body;
         private Vector3 _spawn;
         private Phase _phase;
         private float _patrolDirection = 1f;
         private double _phaseEndsAt;
         private bool _restoreInterpolation;
+        private double _blindedUntil = double.NegativeInfinity;
+        private double _blindReadyAt = double.NegativeInfinity;
 
         public Health Health { get; private set; }
-        public Phase CurrentPhase => Health.IsAlive ? _phase : Phase.Down;
+        public Phase CurrentPhase => !Health.IsAlive ? Phase.Down
+            : Time.timeAsDouble < _blindedUntil ? Phase.Blinded : _phase;
         public Bounds HurtBounds => new(
             _body.position + Vector3.up * (_hurtSizeMeters.y * 0.5f),
             new Vector3(_hurtSizeMeters.x, _hurtSizeMeters.y, 0.8f));
         public Bounds AttackBounds { get; private set; }
         public double LastStrikeAt { get; private set; } = double.NegativeInfinity;
+        public bool IsResistingBlind(double now) => Health.IsAlive && now >= _blindedUntil && now < _blindReadyAt;
 
         private void Awake()
         {
@@ -70,7 +77,10 @@ namespace ArNe.Combat
                 _body.interpolation = RigidbodyInterpolation.Interpolate;
                 _restoreInterpolation = false;
             }
-            if (!Health.IsAlive || _behavior == Behavior.Dummy)
+            if (_solidBody != null && _solidBody.enabled != Health.IsAlive)
+                _solidBody.enabled = Health.IsAlive;
+            var now = Time.fixedTimeAsDouble;
+            if (!Health.IsAlive || _behavior == Behavior.Dummy || now < _blindedUntil)
                 return;
             if (!_player.Health.IsAlive)
             {
@@ -78,7 +88,6 @@ namespace ArNe.Combat
                 return;
             }
 
-            var now = Time.fixedTimeAsDouble;
             var target = _player.HurtBounds;
             if (_behavior == Behavior.Patrol)
             {
@@ -99,10 +108,26 @@ namespace ArNe.Combat
         {
             Health.RestoreFull();
             ClearAttack();
+            _blindedUntil = double.NegativeInfinity;
+            _blindReadyAt = double.NegativeInfinity;
             _patrolDirection = 1f;
             _body.interpolation = RigidbodyInterpolation.None;
             _body.position = _spawn;
             _restoreInterpolation = true;
+            if (_solidBody != null)
+                _solidBody.enabled = true;
+        }
+
+        public bool TryBlind(double now, float durationSeconds)
+        {
+            var duration = durationSeconds * _blindDurationMultiplier;
+            if (!isActiveAndEnabled || !Health.IsAlive || duration <= 0f || now < _blindReadyAt)
+                return false;
+
+            _blindedUntil = now + duration;
+            _blindReadyAt = _blindedUntil + BlindResistanceSeconds;
+            ClearAttack();
+            return true;
         }
 
         private void ClearAttack()

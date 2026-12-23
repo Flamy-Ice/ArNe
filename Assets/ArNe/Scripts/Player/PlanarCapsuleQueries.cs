@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace ArNe.Player
@@ -13,21 +14,29 @@ namespace ArNe.Player
         private readonly PhysicsScene _scene;
         private readonly CapsuleCollider _capsule;
         private readonly int _mask;
+        private readonly int _actorMask;
         private readonly float _skin;
         private readonly float _groundNormalY;
         private readonly RaycastHit[] _hits = new RaycastHit[24];
         private readonly Collider[] _overlaps = new Collider[24];
 
-        public PlanarCapsuleQueries(PhysicsScene scene, CapsuleCollider capsule, int mask, float skin, float maximumSlope)
+        public int IgnoredLayers { get; set; }
+        private int ActiveMask => _mask & ~IgnoredLayers;
+        private int TraversalMask => ActiveMask & ~_actorMask;
+
+        public PlanarCapsuleQueries(PhysicsScene scene, CapsuleCollider capsule, int mask, int actorMask, float skin, float maximumSlope)
         {
             _scene = scene;
             _capsule = capsule;
             _mask = mask;
+            _actorMask = actorMask;
             _skin = skin;
             _groundNormalY = Mathf.Cos(maximumSlope * Mathf.Deg2Rad);
         }
 
         public bool IsGround(Vector2 normal) => normal.y >= _groundNormalY;
+
+        public bool IsActor(Collider surface) => surface != null && (_actorMask & (1 << surface.gameObject.layer)) != 0;
 
         public bool TryGround(Vector3 position, float snap, out float correction, out Vector2 normal, out Collider collider)
         {
@@ -42,8 +51,19 @@ namespace ArNe.Player
 
         public bool HasWall(Vector3 position, float side)
         {
-            return Cast(position, new Vector2(side, 0f), 0.08f, false, out _, out var normal, out _)
+            return Cast(position, new Vector2(side, 0f), 0.08f, false, out _, out var normal, out _, onlyTraversalSurfaces: true)
                 && Mathf.Abs(normal.x) >= 0.8f && normal.y >= CeilingNormalY && normal.y < 0.55f;
+        }
+
+        public bool HasCeiling(Vector3 position) =>
+            Cast(position, Vector2.up, 0.075f, false, out _, out var normal, out _, onlyTraversalSurfaces: true)
+            && normal.y < -0.75f;
+
+        public bool OverlapsLayers(Vector3 position, int layers)
+        {
+            Endpoints(position, _capsule.height, out var bottom, out var top);
+            return _scene.OverlapCapsule(bottom, top, _capsule.radius + _skin, _overlaps, layers,
+                QueryTriggerInteraction.Ignore) > 0;
         }
 
         public LadderVolume FindLadder(Vector3 feet, float padding, bool descending)
@@ -84,14 +104,14 @@ namespace ArNe.Player
             support = null;
             var forward = new Vector3(side, 0f, 0f);
             var origin = feet + Vector3.up * 0.12f;
-            if (!_scene.Raycast(origin, forward, out var wall, _capsule.radius + 0.16f, _mask, QueryTriggerInteraction.Ignore)
+            if (!_scene.Raycast(origin, forward, out var wall, _capsule.radius + 0.16f, TraversalMask, QueryTriggerInteraction.Ignore)
                 || Mathf.Abs(wall.normal.x) < 0.8f)
             {
                 return false;
             }
 
             var top = new Vector3(wall.point.x + side * (_capsule.radius + 0.08f), feet.y + maximumRise + 0.055f, 0f);
-            if (!_scene.Raycast(top, Vector3.down, out var surface, maximumRise, _mask, QueryTriggerInteraction.Ignore)
+            if (!_scene.Raycast(top, Vector3.down, out var surface, maximumRise, TraversalMask, QueryTriggerInteraction.Ignore)
                 || !IsGround((Vector2)surface.normal))
             {
                 return false;
@@ -110,7 +130,8 @@ namespace ArNe.Player
             landing = default;
             support = null;
             if (maximumRise < MinimumAirLedgeRise
-                || !Cast(feet, new Vector2(side, 0f), AirLedgeReach, false, out var distance, out var normal, out var wall)
+                || !Cast(feet, new Vector2(side, 0f), AirLedgeReach, false, out var distance, out var normal, out var wall,
+                    onlyTraversalSurfaces: true)
                 || Mathf.Abs(normal.x) < 0.75f || normal.y < CeilingNormalY || IsGround(normal))
             {
                 return false;
@@ -119,7 +140,7 @@ namespace ArNe.Player
             var ahead = feet + Vector3.up * (maximumRise + _skin)
                 + Vector3.right * (side * (_capsule.radius + distance + 2f * _skin));
             var range = maximumRise + _skin - MinimumAirLedgeRise;
-            if (!_scene.Raycast(ahead, Vector3.down, out var surface, range, _mask, QueryTriggerInteraction.Ignore)
+            if (!_scene.Raycast(ahead, Vector3.down, out var surface, range, TraversalMask, QueryTriggerInteraction.Ignore)
                 || surface.collider != wall || !IsGround((Vector2)surface.normal))
             {
                 return false;
@@ -161,11 +182,11 @@ namespace ArNe.Player
             return HasClearOverlaps(overlaps);
         }
 
-        public bool Fits(Vector3 position, float height, float clearance)
+        public bool Fits(Vector3 position, float height, float clearance, int ignoredLayers = 0)
         {
             Endpoints(position, height, out var bottom, out var top);
             var count = _scene.OverlapCapsule(bottom, top, _capsule.radius + clearance, _overlaps,
-                _mask, QueryTriggerInteraction.Ignore);
+                _mask & ~ignoredLayers, QueryTriggerInteraction.Ignore);
             return HasClearOverlaps(count);
         }
 
@@ -179,7 +200,7 @@ namespace ArNe.Player
             {
                 Endpoints(position, _capsule.height, out var bottom, out var top);
                 var count = _scene.OverlapCapsule(bottom, top, _capsule.radius, _overlaps,
-                    _mask, QueryTriggerInteraction.Ignore);
+                    ActiveMask, QueryTriggerInteraction.Ignore);
                 if (count == _overlaps.Length)
                     return false;
 
@@ -211,7 +232,8 @@ namespace ArNe.Player
         }
 
         public float Move(ref Vector3 position, Vector2 remaining, ref Vector2 velocity, bool dash, out bool dashBlocked,
-            float cornerCorrection = 0f, Collider ignoredSupport = null, bool dashStopsOnGround = false)
+            float cornerCorrection = 0f, Collider ignoredSupport = null, bool dashStopsOnGround = false,
+            Func<Collider, Vector2, bool> reactToDash = null, bool skipBlinkPassages = false)
         {
             dashBlocked = false;
             var correctionSpent = 0f;
@@ -222,7 +244,8 @@ namespace ArNe.Player
                     break;
 
                 var direction = remaining / length;
-                if (!Cast(position, direction, length + _skin, false, out var distance, out var normal, out _, ignoredSupport))
+                if (!Cast(position, direction, length + _skin, false, out var distance, out var normal, out var collider,
+                    ignoredSupport, skipBlinkPassages))
                 {
                     position += (Vector3)remaining;
                     break;
@@ -232,6 +255,9 @@ namespace ArNe.Player
                 position += (Vector3)(direction * travel);
                 remaining -= direction * travel;
                 var floor = IsGround(normal);
+                if (reactToDash != null && !floor && Mathf.Abs(normal.x) > 0.75f
+                    && Vector2.Dot(direction, normal) < -0.5f && reactToDash(collider, remaining))
+                    continue;
                 var previousX = position.x;
                 if (!dash && cornerCorrection > 0f && remaining.y > 0f && normal.y < CeilingNormalY
                     && TryCorrectCeiling(ref position, remaining, cornerCorrection))
@@ -276,11 +302,12 @@ namespace ArNe.Player
         }
 
         private bool Cast(Vector3 position, Vector2 direction, float maximum, bool groundOnly,
-            out float distance, out Vector2 normal, out Collider collider, Collider ignoredSupport = null)
+            out float distance, out Vector2 normal, out Collider collider, Collider ignoredSupport = null,
+            bool skipBlinkPassages = false, bool onlyTraversalSurfaces = false)
         {
             Endpoints(position, _capsule.height, out var bottom, out var top);
             var count = _scene.CapsuleCast(bottom, top, _capsule.radius, direction, _hits, maximum,
-                _mask, QueryTriggerInteraction.Ignore);
+                onlyTraversalSurfaces ? TraversalMask : ActiveMask, QueryTriggerInteraction.Ignore);
             distance = float.PositiveInfinity;
             normal = Vector2.zero;
             collider = null;
@@ -304,6 +331,8 @@ namespace ArNe.Player
                 // An initial overlap can report the opposite of the sweep as its normal, even against a ceiling.
                 if (Vector2.Dot(direction, candidate) >= -NormalEpsilon
                     || (groundOnly && (hit.distance <= 0f || !IsGround(candidate))))
+                    continue;
+                if (skipBlinkPassages && hit.collider.TryGetComponent<BlinkPassage>(out var passage) && passage.isActiveAndEnabled)
                     continue;
                 distance = hit.distance;
                 normal = candidate;

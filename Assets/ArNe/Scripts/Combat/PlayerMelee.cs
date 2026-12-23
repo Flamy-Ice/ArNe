@@ -22,6 +22,7 @@ namespace ArNe.Combat
         private Rigidbody _body;
         private CapsuleCollider _capsule;
         private PhysicsScene _physics;
+        private ResonanceCombat _resonance;
         private double _requestedAt = double.NegativeInfinity;
         private double _readyAt;
 
@@ -30,11 +31,15 @@ namespace ArNe.Combat
             new Vector3(_capsule.radius * 2f, _capsule.height, _capsule.radius * 2f));
         public Bounds LastAttackBounds { get; private set; }
         public double LastAttackAt { get; private set; } = double.NegativeInfinity;
+        public double LastMeleeHitAt { get; private set; } = double.NegativeInfinity;
+        internal ArenaEnemy[] Targets => _targets;
+        internal LayerMask BlockingLayers => _blockingLayers;
 
         private void Awake()
         {
             _motor = GetComponent<PlayerMotor>();
             _health = GetComponent<Health>();
+            _resonance = GetComponent<ResonanceCombat>();
             _body = GetComponent<Rigidbody>();
             _capsule = GetComponent<CapsuleCollider>();
             _physics = gameObject.scene.GetPhysicsScene();
@@ -55,16 +60,26 @@ namespace ArNe.Combat
                 CancelRequest();
                 return;
             }
-            if (now < _readyAt)
+            var resonanceActive = _resonance != null && _resonance.isActiveAndEnabled;
+            if (now < _readyAt || resonanceActive && !_resonance.CanStartMelee(now))
                 return;
 
             CancelRequest();
-            _readyAt = now + _recoverySeconds;
+            var damage = _damage;
+            var recovery = _recoverySeconds;
+            var reach = _reachMeters;
+            if (resonanceActive)
+            {
+                _resonance.GetMeleeParameters(now, ref damage, ref recovery, ref reach);
+                _resonance.OnMeleeStarted(now);
+            }
+            _readyAt = now + recovery;
             LastAttackAt = now;
             var origin = HurtBounds.center;
-            LastAttackBounds = new Bounds(origin + Vector3.right * (_reachMeters * 0.5f * _motor.Facing),
-                new Vector3(_reachMeters, _heightMeters, 0.8f));
+            LastAttackBounds = new Bounds(origin + Vector3.right * (reach * 0.5f * _motor.Facing),
+                new Vector3(reach, _heightMeters, 0.8f));
 
+            var hit = false;
             for (var index = 0; index < _targets.Length; index++)
             {
                 var target = _targets[index];
@@ -73,9 +88,14 @@ namespace ArNe.Combat
                     continue;
 
                 var hurtBounds = target.HurtBounds;
-                if (LastAttackBounds.Intersects(hurtBounds) && !IsBlocked(origin, hurtBounds.center))
-                    target.Health.TryDamage(_damage, now);
+                if (LastAttackBounds.Intersects(hurtBounds) && !IsBlocked(origin, hurtBounds.center)
+                    && target.Health.TryDamage(damage, now))
+                    hit = true;
             }
+            if (hit)
+                LastMeleeHitAt = now;
+            if (resonanceActive)
+                _resonance.RecordMeleeResult(now, hit);
         }
 
         public void RequestAttack() => _requestedAt = Time.timeAsDouble;
@@ -87,6 +107,7 @@ namespace ArNe.Combat
             CancelRequest();
             _readyAt = 0d;
             LastAttackAt = double.NegativeInfinity;
+            LastMeleeHitAt = double.NegativeInfinity;
         }
 
         internal bool IsBlocked(Vector3 from, Vector3 to)

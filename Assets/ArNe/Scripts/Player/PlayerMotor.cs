@@ -45,6 +45,8 @@ namespace ArNe.Player
         private Vector2 _dashDirection;
         private MovementAbilities _activeDashAbility;
         private double _jumpPressedAt = double.NegativeInfinity;
+        private bool _queuedJumpReleased;
+        private bool _activeJumpReleased;
         private double _lastGroundedAt = double.NegativeInfinity;
         private Vector2 _groundNormal = Vector2.up;
         private Vector2 _velocity;
@@ -56,7 +58,7 @@ namespace ArNe.Player
         public bool IsSprinting { get; private set; }
         public bool IsDashing => _dashRemaining > 0f;
         public bool CanDash => (Has(MovementAbilities.Dash) || Has(MovementAbilities.UpwardDash)) && !IsCrouched && !IsDashing && !IsTraversingLedge && !IsClimbingLadder
-            && _cooldown <= 0f && (IsGrounded || !_airDashUsed);
+            && _cooldown <= 0f && (Resonance == ResonanceMode.Frustration ? BlinkCharges > 0 : IsGrounded || !_airDashUsed);
         public float Facing { get; private set; } = 1f;
         public float CapsuleHeight => _capsule.height;
         public event Action<Vector3> Warped;
@@ -83,7 +85,10 @@ namespace ArNe.Player
             _crouchHeight = Mathf.Clamp(_tuning.CrouchHeight, _capsule.radius * 2f, _standingHeight);
             SetCapsuleHeight(_standingHeight);
             _collisionSkin = Mathf.Clamp(_tuning.Skin, 0.001f, _capsule.radius * 0.2f);
-            _queries = new PlanarCapsuleQueries(gameObject.scene.GetPhysicsScene(), _capsule, _worldLayers, _collisionSkin, _tuning.MaximumSlope);
+            _actorMask = LayerMask.GetMask("Actor") & _worldLayers.value;
+            _queries = new PlanarCapsuleQueries(gameObject.scene.GetPhysicsScene(), _capsule, _worldLayers, _actorMask,
+                _collisionSkin, _tuning.MaximumSlope);
+            _reactToAngerDash = TryReactToAngerDash;
             _gravity = 2f * _tuning.JumpHeight / (_tuning.RiseTime * _tuning.RiseTime);
             _jumpSpeed = _gravity * _tuning.RiseTime;
             _downhillSlideNormalX = Mathf.Sin(_tuning.DownhillSlideMinimumAngle * Mathf.Deg2Rad);
@@ -195,6 +200,8 @@ namespace ArNe.Player
             if (Mathf.Abs(move) > 0.001f && !IsDashing && !IsSliding && !IsTraversingLedge)
                 Facing = Mathf.Sign(move);
             _cooldown = Mathf.Max(0f, _cooldown - dt);
+            if (Resonance == ResonanceMode.Frustration && now <= _queuedBlinkUntil)
+                _dashPressed = true;
             // Airborne dash momentum should blend back to running before ordinary air control takes over.
             if (IsGrounded || Mathf.Abs(_velocity.x) <= _tuning.SprintSpeed)
                 _dashRecoveryRemaining = Mathf.Max(0f, _dashRecoveryRemaining - dt);
@@ -203,6 +210,7 @@ namespace ArNe.Player
 
             var position = _body.position;
             position.z = 0f;
+            UpdateActorPassage(position);
             CarryFromPlatform(ref position);
             if (!_queries.TryRecover(ref position, IsClimbingLadder ? _ladder.ThroughPlatform : null))
             {
@@ -228,12 +236,19 @@ namespace ArNe.Player
                 return;
             }
             UpdateStance(position);
-            TryStartDash();
+            if (StepCeiling(ref position, move, now, dt))
+            {
+                _body.MovePosition(position);
+                return;
+            }
+            TryStartDash(position, now);
             _dashPressed = false;
             IsSprinting = !IsDashing && !IsCrouched && !IsTraversingLedge && _sprintHeld
                 && !IsSlideComboHeld && Has(MovementAbilities.Sprint) && Mathf.Abs(move) > 0.001f;
             var landingSpeed = IsGrounded ? 0f : Mathf.Max(0f, -_velocity.y);
-            if (IsDashing)
+            if (IsDashing && Resonance == ResonanceMode.Frustration)
+                StepBlink(ref position, now);
+            else if (IsDashing)
                 StepDash(ref position, dt);
             else if (IsTraversingLedge)
                 StepTraversal(ref position, dt);
@@ -269,11 +284,20 @@ namespace ArNe.Player
                         _sprintHeld = pressed && Has(MovementAbilities.Sprint);
                         break;
                     case PlayerInputAdapter.Intent.Jump:
-                        _jumpHeld = pressed && (Has(MovementAbilities.Jump) || Has(MovementAbilities.Wall) || Has(MovementAbilities.Ladder));
-                        if (_jumpHeld)
+                        var held = pressed && (Has(MovementAbilities.Jump) || Has(MovementAbilities.Wall) || Has(MovementAbilities.Ladder));
+                        if (held == _jumpHeld)
+                            break;
+                        _jumpHeld = held;
+                        if (held)
                         {
                             _jumpPressedAt = command.Time;
+                            _queuedJumpReleased = false;
                             _dashBufferedJump = IsDashing && _dashRemaining <= _tuning.JumpBuffer;
+                        }
+                        else
+                        {
+                            _queuedJumpReleased = true;
+                            _activeJumpReleased = true;
                         }
                         break;
                     case PlayerInputAdapter.Intent.Climb:
@@ -288,9 +312,14 @@ namespace ArNe.Player
                             _requestedDashDirection = command.Direction != Vector2.zero
                                 ? command.Direction
                                 : new Vector2(_move == 0f ? Facing : Mathf.Sign(_move), 0f);
+                            if (Resonance == ResonanceMode.Frustration && _cooldown > 0f
+                                && _cooldown <= BlinkRepeatSeconds && BlinkCharges > 0)
+                                _queuedBlinkUntil = command.Time + BlinkRepeatSeconds;
                         }
                         break;
                     case PlayerInputAdapter.Intent.Crouch:
+                        if (pressed && !_crouchHeld && !IsGrounded && !double.IsPositiveInfinity(_angerDropReadyAt))
+                            _angerDropRequested = true;
                         _crouchHeld = pressed;
                         if (pressed)
                         {
@@ -343,7 +372,7 @@ namespace ArNe.Player
                 EndDash(true);
             _velocity.y = 0f;
             RecordPlatformVelocity();
-            _lastGroundedAt = now;
+            _lastGroundedAt = _queries.IsActor(_groundCollider) ? double.NegativeInfinity : now;
             _airDashUsed = false;
             _jumpRising = false;
             _airCarry = 0f;
@@ -352,7 +381,16 @@ namespace ArNe.Player
             if (IsSliding && IsUphill(Mathf.Sign(_velocity.x)))
                 _isSliding = false;
             if (landed)
+            {
+                if (_angerDropping)
+                {
+                    _angerDropCooldownUntil = now + AngerDropRecoverySeconds;
+                    LastAngerLandingAt = now;
+                    LastAngerLandingPosition = position;
+                }
                 TryStartSlide(move, now, landingSpeed);
+            }
+            ClearResonanceJump();
         }
 
         private void UpdateStance(Vector3 position)
@@ -375,7 +413,7 @@ namespace ArNe.Player
             }
         }
 
-        private void TryStartDash()
+        private void TryStartDash(Vector3 position, double now)
         {
             if (!_dashPressed || !CanDash)
                 return;
@@ -400,6 +438,21 @@ namespace ArNe.Player
                 ? Mathf.Lerp(_tuning.DashSpeed, _tuning.UpwardDashSpeed, Mathf.Max(0f, _dashDirection.y))
                 : _tuning.DashSpeed;
             _dashRemaining = _tuning.DashDuration;
+            if (Resonance == ResonanceMode.Sadness)
+                _dashProtectionUntil = now + (double)_dashRemaining + SadnessDashGraceSeconds;
+            if (Resonance != ResonanceMode.Neutral)
+            {
+                LastResonantDashAt = now;
+                LastDashOrigin = position;
+                LastDashEnd = position;
+                if (Resonance is ResonanceMode.Inspiration or ResonanceMode.Frustration)
+                {
+                    _passingActors = true;
+                    _queries.IgnoredLayers = _actorMask;
+                }
+                if (Resonance != ResonanceMode.Anger || IsGrounded || _angerDropping)
+                    ClearResonanceJump();
+            }
             ActiveJump = JumpKind.None;
             _airCarry = 0f;
             IsWallSliding = false;
@@ -422,7 +475,11 @@ namespace ArNe.Player
             var motion = _velocity * duration;
             if (IsGrounded && _dashDirection.y == 0f)
                 motion.y = -motion.x * _groundNormal.x / _groundNormal.y;
-            _queries.Move(ref position, motion, ref _velocity, true, out var blocked, dashStopsOnGround: _dashDirection.y < 0f);
+            if (Resonance == ResonanceMode.Inspiration)
+                _dashProtectionUntil = Time.fixedTimeAsDouble + dt * 0.5d;
+            _queries.Move(ref position, motion, ref _velocity, true, out var blocked, dashStopsOnGround: _dashDirection.y < 0f,
+                reactToDash: Resonance == ResonanceMode.Anger ? _reactToAngerDash : null);
+            LastDashEnd = position;
             _dashRemaining -= duration;
             if (blocked || _dashRemaining <= 0.00001f)
                 EndDash(blocked);
@@ -438,15 +495,22 @@ namespace ArNe.Player
                 _velocity.y = blocked ? 0f : exitSpeed;
             else
                 _velocity.y = Mathf.Min(exitSpeed, _dashExitY);
-            _cooldown = _tuning.DashCooldown;
+            _cooldown = Resonance switch
+            {
+                ResonanceMode.Inspiration => 0.44f,
+                ResonanceMode.Anger => 0.58f,
+                ResonanceMode.Sadness => 0.65f,
+                _ => _tuning.DashCooldown
+            };
             _dashRecoveryRemaining = blocked ? 0f : _tuning.DashRecoveryTime;
         }
 
         private void StepLocomotion(ref Vector3 position, float input, double now, float dt)
         {
             UpdateWallContact(position, input, now);
-            var jumped = TryJump(position, now);
-            if (!jumped && TryStartTraversal(position, input))
+            var jumped = !_angerDropping && TryJump(position, now);
+            if (!jumped && !_angerDropping && !(_angerDropRequested && now >= _angerDropReadyAt)
+                && TryStartTraversal(position, input))
             {
                 StepTraversal(ref position, dt);
                 return;
@@ -510,6 +574,12 @@ namespace ArNe.Player
             _cornerRemaining = Mathf.Max(0f, _cornerRemaining - correctionSpent);
             if (wasRising && _velocity.y <= 0f)
             {
+                if (Resonance == ResonanceMode.Sadness && _queries.HasCeiling(position))
+                {
+                    IsCeilingAttached = true;
+                    IsSprinting = false;
+                    _velocity = Vector2.zero;
+                }
                 _jumpRising = false;
                 _cornerRemaining = 0f;
             }
@@ -517,11 +587,11 @@ namespace ArNe.Player
 
         private bool TryJump(Vector3 position, double now)
         {
-            if (!HasQueuedJump(now))
-                return false;
             var groundJump = Has(MovementAbilities.Jump) && now - _lastGroundedAt <= _tuning.CoyoteTime;
             var wallJump = !groundJump && !IsGrounded && Has(MovementAbilities.Wall) && _wallSide != 0f
                 && now - _wallContactAt <= 0.075f && _wallKickRemaining <= 0f;
+            if (!HasQueuedJump(now))
+                return false;
             if (!groundJump && !wallJump)
                 return false;
             var fromSlide = IsSliding;
@@ -539,17 +609,28 @@ namespace ArNe.Player
             }
 
             if (wallJump)
+            {
                 LaunchWallJump();
+                if (Resonance == ResonanceMode.Frustration)
+                    _velocity *= 1.18f;
+            }
             else
                 LaunchGroundJump(fromSlide);
             MarkJumpLaunched(wallJump ? JumpKind.Wall : fromSlide ? JumpKind.Slide : fromCrouch ? JumpKind.Crouch : JumpKind.Ground);
+            if (Resonance == ResonanceMode.Inspiration && groundJump)
+                _jumpBoostRemaining = JumpBoostSeconds;
+            if (Resonance == ResonanceMode.Anger && !IsAngerDropRecovering)
+                _angerDropReadyAt = now + AngerDropDelaySeconds;
             return true;
         }
 
         private void MarkJumpLaunched(JumpKind kind)
         {
             ActiveJump = kind;
+            _angerDropRequested = false;
+            _activeJumpReleased = _queuedJumpReleased || !_jumpHeld;
             _jumpPressedAt = double.NegativeInfinity;
+            _dashBufferedJump = false;
             _lastGroundedAt = double.NegativeInfinity;
             _jumpRising = true;
             _cornerRemaining = _tuning.CornerCorrection;
@@ -561,15 +642,32 @@ namespace ArNe.Player
 
         private void ApplyGravity(float dt)
         {
-            if (_jumpRising && !_jumpHeld && !_jumpCut)
+            if (_angerDropping || _angerDropRequested && Time.fixedTimeAsDouble >= _angerDropReadyAt)
+            {
+                if (!_angerDropping)
+                    _angerDropCooldownUntil = Time.fixedTimeAsDouble + AngerDropRecoverySeconds;
+                _angerDropping = true;
+                _jumpRising = false;
+                IsFastFalling = true;
+                _velocity.y = -_tuning.FastFallMaximumSpeed;
+                return;
+            }
+            if (_jumpRising && _activeJumpReleased && !_jumpCut)
             {
                 _velocity.y = Mathf.Min(_velocity.y, _jumpSpeed * _tuning.ReleaseSpeedFraction);
                 _jumpCut = true;
             }
 
             var gravityScale = _velocity.y > 0f ? 1f : _tuning.FallGravityMultiplier;
-            if (_jumpRising && _jumpHeld && Mathf.Abs(_velocity.y) < _tuning.ApexSpeedThreshold)
+            if (_jumpRising && !_activeJumpReleased && Mathf.Abs(_velocity.y) < _tuning.ApexSpeedThreshold)
                 gravityScale *= _tuning.ApexGravityFraction;
+            if (_jumpRising && !_activeJumpReleased && _jumpBoostRemaining > 0f && _velocity.y > 0f)
+            {
+                gravityScale *= Mathf.Lerp(1f, JumpBoostGravity, Mathf.Min(1f, _jumpBoostRemaining / dt));
+                _jumpBoostRemaining = Mathf.Max(0f, _jumpBoostRemaining - dt);
+            }
+            else
+                _jumpBoostRemaining = 0f;
             var maximumFallSpeed = _tuning.MaximumFallSpeed;
             if (_velocity.y <= 0f)
                 ApplyFallControl(ref gravityScale, ref maximumFallSpeed);
@@ -600,10 +698,15 @@ namespace ArNe.Player
             _climb = 0f;
             _blockedClimbSign = 0f;
             _dashPressed = false;
+            _queuedBlinkUntil = double.NegativeInfinity;
             _sprintHeld = false;
             _crouchHeld = false;
+            _angerDropRequested = false;
             _jumpHeld = false;
+            _queuedJumpReleased = true;
+            _activeJumpReleased = true;
             _jumpPressedAt = double.NegativeInfinity;
+            _jumpBoostRemaining = 0f;
             _slidePressedAt = double.NegativeInfinity;
             _slideComboConsumed = false;
             _requestedDashDirection = Vector2.zero;
@@ -627,6 +730,7 @@ namespace ArNe.Player
             IsGrounded = false;
             IsSprinting = false;
             ClearTraversal();
+            ClearResonanceMotion();
         }
     }
 }

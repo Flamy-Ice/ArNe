@@ -77,5 +77,46 @@ namespace ArNe.Combat.Tests
             Assert.That(_health.Current, Is.EqualTo(5));
             Assert.That(_health.IsProtected(1d), Is.False);
         }
+
+        [Test]
+        public void VulnerabilityAddsDamageUntilExpiryAndDoesNotStack()
+        {
+            _health.ApplyVulnerability(1d, 1f);
+            _health.ApplyVulnerability(1.1d, 0.2f);
+
+            Assert.That(_health.TryDamage(1, 1.2d), Is.True);
+            Assert.That(_health.Current, Is.EqualTo(3));
+            Assert.That(_health.IsVulnerable(1.99d), Is.True);
+            Assert.That(_health.TryDamage(1, 2d), Is.True);
+            Assert.That(_health.Current, Is.EqualTo(2));
+            _health.RestoreFull();
+            Assert.That(_health.IsVulnerable(1.2d), Is.False);
+        }
+
+        [Test]
+        public void SpendingHealthBypassesProtectionWithoutBeingLethal()
+        {
+            _health.TryDamage(1, 1d);
+
+            Assert.That(_health.TrySpend(3), Is.True);
+            Assert.That(_health.Current, Is.EqualTo(1));
+            Assert.That(_health.IsProtected(1.1d), Is.True);
+            Assert.That(_health.TrySpend(1), Is.False);
+            Assert.That(_health.Current, Is.EqualTo(1));
+            Assert.That(_health.LastDamageAt, Is.EqualTo(1d));
+        }
+
+        [Test]
+        public void ConfiguredVulnerabilityBonusAppliesOnceAndExpires()
+        {
+            _health.ApplyVulnerability(1d, 1f, 3);
+            _health.ApplyVulnerability(1.1d, 0.3f, 3);
+
+            Assert.That(_health.TryDamage(1, 1.2d), Is.True);
+            Assert.That(_health.Current, Is.EqualTo(1));
+            Assert.That(_health.IsVulnerable(2d), Is.False);
+            Assert.That(_health.TryDamage(1, 2d), Is.True);
+            Assert.That(_health.IsAlive, Is.False);
+        }
     }
 }
